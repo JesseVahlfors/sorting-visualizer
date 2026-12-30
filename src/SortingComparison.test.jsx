@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import App from './App';
+import AlgorithmCard from './components/AlgorithmCard';
 
 let requests;
 
@@ -27,6 +28,12 @@ function reply(request, operations = [], overrides = {}) {
     if (counters[step.type]) stats[counters[step.type]] += 1;
   }
   request.resolve({ ok: true, json: async () => ({ sorted: [...array], stats, steps, ...overrides }) });
+}
+
+function renderPlayback(algorithm, array, result) {
+  const onComplete = vi.fn();
+  render(<AlgorithmCard card={{ id: 1, algorithm, result }} array={array} playing speed="normal" onComplete={onComplete} />);
+  return onComplete;
 }
 
 async function tick(count = 1, interval = 150) {
@@ -237,6 +244,101 @@ test('reveals an Insertion Sort move into the gap before the next paced step', a
   await tick();
   expect(insertion.getByText('Complete')).toBeTruthy();
   expect(insertion.getByText('Moves').parentElement.textContent).toBe('Moves1');
+});
+
+test('clears the Insertion Sort key before the next pass starts', async () => {
+  const onComplete = renderPlayback('insertion', [6, 2, 4], {
+    sorted: [2, 4, 6],
+    stats: { comparisons: 3, writes: 4, swaps: 0, moves: 0 },
+    steps: [
+      { type: 'hold', value: 2 },
+      { type: 'gap', index: 1 },
+      { type: 'compare', indices: [0] },
+      { type: 'write', index: 1, value: 6 },
+      { type: 'gap', index: 0 },
+      { type: 'write', index: 0, value: 2 },
+      { type: 'release' },
+      { type: 'ungap' },
+      { type: 'hold', value: 4 },
+      { type: 'gap', index: 2 },
+      { type: 'compare', indices: [1] },
+      { type: 'write', index: 2, value: 6 },
+      { type: 'gap', index: 1 },
+      { type: 'compare', indices: [0] },
+      { type: 'write', index: 1, value: 4 },
+      { type: 'release' },
+      { type: 'ungap' },
+      { type: 'sorted', indices: [0, 1, 2] },
+    ],
+  });
+
+  const insertion = card('Insertion Sort');
+  const chart = insertion.getByRole('img');
+  await tick(2);
+  expect(chart.getAttribute('aria-label')).toBe('Current array: gap, 6, 4. Held key: 2');
+  expect(chart.children[1].querySelector('.bar.change')).toBeTruthy();
+  await tick();
+  expect(chart.getAttribute('aria-label')).toBe('Current array: 2, 6, 4');
+  expect(chart.children[0].querySelector('.bar.change')).toBeTruthy();
+  expect(insertion.getByText('write 0')).toBeTruthy();
+  expect(insertion.getByText('Comparisons').parentElement.textContent).toBe('Comparisons1');
+
+  await tick();
+  expect(chart.getAttribute('aria-label')).toBe('Current array: 2, 6, gap. Held key: 4');
+  expect(insertion.getByText('compare 1')).toBeTruthy();
+  await tick(4);
+  expect(chart.getAttribute('aria-label')).toBe('Current array: 2, 4, 6');
+  expect(insertion.getByText('Comparisons').parentElement.textContent).toBe('Comparisons3');
+  expect(insertion.getByText('Writes').parentElement.textContent).toBe('Writes4');
+  expect(onComplete).toHaveBeenCalledTimes(1);
+});
+
+test('defers Quick Sort pivot and depth setup until the next partition', async () => {
+  const onComplete = renderPlayback('quick', [6, 4, 8, 2], {
+    sorted: [2, 4, 6, 8],
+    stats: { comparisons: 5, writes: 0, swaps: 2, moves: 0 },
+    steps: [
+      { type: 'pivot', index: 3 },
+      { type: 'compare', indices: [0, 3] },
+      { type: 'compare', indices: [1, 3] },
+      { type: 'compare', indices: [2, 3] },
+      { type: 'swap', indices: [0, 3] },
+      { type: 'pivot', index: 0 },
+      { type: 'unpivot' },
+      { type: 'group', start: 1, length: 3, depth: 1 },
+      { type: 'pivot', index: 3 },
+      { type: 'compare', indices: [1, 3] },
+      { type: 'compare', indices: [2, 3] },
+      { type: 'swap', indices: [2, 3] },
+      { type: 'pivot', index: 2 },
+      { type: 'sorted', indices: [0, 1, 2, 3] },
+      { type: 'unpivot' },
+      { type: 'group', start: 1, length: 3, depth: 0 },
+    ],
+  });
+
+  const quick = card('Quick Sort');
+  const chart = quick.getByRole('img');
+  await tick(4);
+  expect(chart.getAttribute('aria-label')).toBe('Current array: 2, 4, 8, 6');
+  expect(quick.getByText('Depth 0')).toBeTruthy();
+  expect(quick.getByText('swap 0, 3')).toBeTruthy();
+  expect(quick.getByText('Comparisons').parentElement.textContent).toBe('Comparisons3');
+
+  await tick();
+  expect(quick.getByText('compare 1, 3')).toBeTruthy();
+  expect(quick.getByText('Depth 1')).toBeTruthy();
+  expect(chart.children[3].querySelector('.bar.pivot.compare .pivot-marker')).toBeTruthy();
+  await tick(2);
+  expect(quick.getByText('swap 2, 3')).toBeTruthy();
+  expect(chart.children[2].querySelector('.bar.pivot.change .pivot-marker')).toBeTruthy();
+
+  await tick();
+  expect(chart.getAttribute('aria-label')).toBe('Current array: 2, 4, 6, 8');
+  expect(quick.getByText('Depth 0')).toBeTruthy();
+  expect(quick.getByText('Comparisons').parentElement.textContent).toBe('Comparisons5');
+  expect(quick.getByText('Swaps').parentElement.textContent).toBe('Swaps2');
+  expect(onComplete).toHaveBeenCalledTimes(1);
 });
 
 test.each(['retry', 'remove'])('a failed card can %s before playback', async (recovery) => {

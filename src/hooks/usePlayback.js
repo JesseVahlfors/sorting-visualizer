@@ -59,6 +59,24 @@ function isVisualStep(step) {
   return Boolean(operationCounters[step.type]) || step.type === 'sorted';
 }
 
+function updatesMutationCue(frame, step) {
+  switch (step.type) {
+    case 'gap':
+      return frame.held !== null && frame.gap !== null;
+    case 'pivot': {
+      if (frame.operation.type !== 'swap') return false;
+      const [a, b] = frame.operation.indices;
+      return (frame.pivot === a && step.index === b) || (frame.pivot === b && step.index === a);
+    }
+    case 'release':
+    case 'ungap':
+    case 'unpivot':
+      return true;
+    default:
+      return false;
+  }
+}
+
 function advance(frame, { steps, stats }, lastVisualStep) {
   const next = {
     ...frame,
@@ -78,12 +96,12 @@ function advance(frame, { steps, stats }, lastVisualStep) {
   } while (next.currentStep < steps.length);
 
   const isMutation = ['swap', 'write', 'move'].includes(next.operation.type);
-  if (isMutation || next.currentStep > lastVisualStep) {
-    // Keep the visible operation and its highlight while applying any cue
-    // updates caused by the mutation, or any cleanup at the end of playback.
-    while (next.currentStep < steps.length && !isVisualStep(steps[next.currentStep])) {
-      applyStep(next, steps[next.currentStep++]);
-    }
+  const isFinalFrame = next.currentStep > lastVisualStep;
+  // Keep the current mutation's cues on screen and leave the next pass or
+  // partition's setup for its own frame. Drain the full suffix at completion.
+  while (next.currentStep < steps.length
+    && (isFinalFrame || (isMutation && updatesMutationCue(next, steps[next.currentStep])))) {
+    applyStep(next, steps[next.currentStep++]);
   }
   if (next.currentStep === steps.length) next.counts = stats;
   return next;
