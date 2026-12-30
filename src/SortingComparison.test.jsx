@@ -62,6 +62,15 @@ test.each([
     .toBe('https://www.jessevahlfors.com/projects/sorting-visualizer/');
 });
 
+test('ordinary bars show no numeric text and retain the accessible array values', () => {
+  vi.mocked(Math.random).mockReturnValueOnce(0);
+  open();
+  const expectedArray = [1, ...Array(15).fill(5)].join(', ');
+  const chart = card('Bubble Sort').getByRole('img', { name: `Current array: ${expectedArray}` });
+  expect(chart.querySelectorAll('.bar')).toHaveLength(16);
+  expect(chart.textContent).toBe('');
+});
+
 test('allows one to four cards and offers all five algorithms', () => {
   open();
   click(/Remove Quick Sort/);
@@ -119,10 +128,10 @@ test('shows live counts and applies bookkeeping on the same tick as a visual ste
   expect(bubble.getByText('Depth 15')).toBeTruthy();
   expect(bubble.getByText('Step 3 / 10')).toBeTruthy();
   expect(bubble.getByText('Comparisons').parentElement.textContent).toBe('Comparisons1');
-  expect(bubble.getByRole('img').querySelector('.bar.pivot.compare')).toBeTruthy();
+  expect(bubble.getByRole('img').querySelector('.bar.pivot.compare .pivot-marker')?.textContent).toBe('◆');
   expect(card('Quick Sort').queryByText(/Depth \d/)).toBeNull();
   await tick();
-  expect(bubble.getByRole('img').querySelector('.gap .held-key')).toBeTruthy();
+  expect(bubble.getByRole('img').querySelector('.gap .held-key')?.textContent).toBe('5');
   await tick(3);
   for (const label of ['Comparisons', 'Writes', 'Swaps', 'Moves']) {
     expect(bubble.getByText(label).parentElement.textContent).toBe(label + '1');

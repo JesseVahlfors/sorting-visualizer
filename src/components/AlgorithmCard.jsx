@@ -17,7 +17,7 @@ function describeOperation(step) {
 
 function Bars({ frame }) {
   const { active, array, sorted, pivot, held, gap, operation } = frame;
-  const showValues = array.length <= 20;
+  const showHeldValue = array.length <= 20;
   return (
     <div
       className="bars"
@@ -33,11 +33,10 @@ function Bars({ frame }) {
         return (
           <div className={isGap ? 'bar-slot gap' : 'bar-slot'} key={index}>
             {isGap ? (
-              held !== null && <span className="held-key">{showValues && held}</span>
+              held !== null && <span className="held-key">{showHeldValue && held}</span>
             ) : (
               <span className={classes.filter(Boolean).join(' ')} style={{ '--value': value }}>
                 {isPivot && <span className="pivot-marker">◆</span>}
-                {showValues && value}
               </span>
             )}
           </div>
