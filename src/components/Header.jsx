@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 const portfolio = 'https://www.jessevahlfors.com';
 const pages = {
   Overview: '/',
@@ -7,22 +9,41 @@ const pages = {
   Contact: '/contact/',
 };
 
-function Navigation({ label, className, links = pages }) {
+function Navigation({ label, className, links = pages, currentPath }) {
   return (
     <nav className={className} aria-label={label}>
       {Object.entries(links).map(([text, path]) => (
-        <a key={path} href={portfolio + path} aria-current={text === 'Projects' ? 'true' : undefined}>{text}</a>
+        <a key={path} href={portfolio + path} aria-current={path === currentPath ? 'true' : undefined}>{text}</a>
       ))}
     </nav>
   );
 }
 
 export default function Header() {
-  function closeMenu(event) {
-    if (event.key !== 'Escape' || !event.currentTarget.open) return;
-    event.currentTarget.open = false;
-    event.currentTarget.querySelector('summary').focus();
-  }
+  const menuRef = useRef(null);
+  const menuControlRef = useRef(null);
+
+  useEffect(() => {
+    const menu = menuRef.current;
+    const ownerDocument = menu.ownerDocument;
+
+    function dismissOnEscape(event) {
+      if (event.key !== 'Escape' || !menu.open) return;
+      menu.open = false;
+      menuControlRef.current.focus();
+    }
+
+    function dismissOnOutsidePointer(event) {
+      if (menu.open && !menu.contains(event.target)) menu.open = false;
+    }
+
+    ownerDocument.addEventListener('keydown', dismissOnEscape);
+    ownerDocument.addEventListener('pointerdown', dismissOnOutsidePointer);
+    return () => {
+      ownerDocument.removeEventListener('keydown', dismissOnEscape);
+      ownerDocument.removeEventListener('pointerdown', dismissOnOutsidePointer);
+    };
+  }, []);
 
   return (
     <header className="site-header">
@@ -30,10 +51,10 @@ export default function Header() {
         <a className="brand" href={portfolio}>
           <span className="brand-mark" aria-hidden="true">JV</span> Jesse Vahlfors
         </a>
-        <Navigation className="nav-desktop" label="Primary" />
-        <details className="nav-mobile" onKeyDown={closeMenu}>
-          <summary>Menu</summary>
-          <Navigation label="Primary" />
+        <Navigation className="nav-desktop" label="Primary" currentPath={pages.Projects} />
+        <details className="nav-mobile" ref={menuRef}>
+          <summary ref={menuControlRef}>Menu</summary>
+          <Navigation label="Primary" currentPath={pages.Projects} />
         </details>
       </div>
     </header>
