@@ -68,8 +68,8 @@ function advance(frame, { steps, stats }, lastVisualStep) {
     depths: [...frame.depths],
   };
 
-  // Use one timed frame per visible operation. Bookkeeping before the next
-  // visual operation travels with it, including any cleanup at the end.
+  // Use one timed frame per visible operation. Leading bookkeeping sets up
+  // its cues, including the pivot and gap before a comparison.
   do {
     const step = steps[next.currentStep++];
     applyStep(next, step);
@@ -77,11 +77,15 @@ function advance(frame, { steps, stats }, lastVisualStep) {
     if (isVisualStep(step)) break;
   } while (next.currentStep < steps.length);
 
-  if (next.currentStep > lastVisualStep) {
-    for (const step of steps.slice(next.currentStep)) applyStep(next, step);
-    next.currentStep = steps.length;
-    next.counts = stats;
+  const isMutation = ['swap', 'write', 'move'].includes(next.operation.type);
+  if (isMutation || next.currentStep > lastVisualStep) {
+    // Keep the visible operation and its highlight while applying any cue
+    // updates caused by the mutation, or any cleanup at the end of playback.
+    while (next.currentStep < steps.length && !isVisualStep(steps[next.currentStep])) {
+      applyStep(next, steps[next.currentStep++]);
+    }
   }
+  if (next.currentStep === steps.length) next.counts = stats;
   return next;
 }
 

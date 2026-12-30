@@ -138,6 +138,107 @@ test('shows live counts and applies bookkeeping on the same tick as a visual ste
   }
 });
 
+test('moves the Quick Sort pivot in the swap frame and paces the next comparison', async () => {
+  vi.mocked(Math.random).mockReturnValueOnce(0.42).mockReturnValueOnce(0);
+  open();
+  click('Start');
+  const sorted = [1, ...Array(15).fill(5)];
+  await act(() => {
+    reply(requests[0], [], { sorted });
+    reply(requests[1], [
+      { type: 'pivot', index: 0 },
+      { type: 'compare', indices: [0, 1] },
+      { type: 'swap', indices: [0, 1] },
+      { type: 'pivot', index: 1 },
+      { type: 'compare', indices: [1, 2] },
+      { type: 'unpivot' },
+    ], { sorted });
+  });
+
+  const quick = card('Quick Sort');
+  const chart = quick.getByRole('img');
+  await tick();
+  expect(chart.children[0].querySelector('.bar.pivot.compare .pivot-marker')).toBeTruthy();
+  await tick();
+  expect(chart.getAttribute('aria-label')).toBe(`Current array: ${sorted.join(', ')}. Pivot at index 1`);
+  expect(chart.children[1].querySelector('.bar.pivot.change .pivot-marker')).toBeTruthy();
+  expect(quick.getByText('swap 0, 1')).toBeTruthy();
+  expect(quick.getByText('Comparisons').parentElement.textContent).toBe('Comparisons1');
+  expect(quick.getByText('Swaps').parentElement.textContent).toBe('Swaps1');
+
+  await tick();
+  expect(quick.getByText('compare 1, 2')).toBeTruthy();
+  await tick();
+  expect(quick.getByText('Complete')).toBeTruthy();
+  expect(chart.getAttribute('aria-label')).toBe(`Current array: ${sorted.join(', ')}`);
+  expect(quick.getByText('Comparisons').parentElement.textContent).toBe('Comparisons2');
+  expect(quick.getByText('Swaps').parentElement.textContent).toBe('Swaps1');
+});
+
+test('updates the Insertion Sort gap after a write and clears it after the key write', async () => {
+  vi.mocked(Math.random).mockReturnValueOnce(0.42).mockReturnValueOnce(0);
+  open();
+  fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'insertion' } });
+  click('Start');
+  const sorted = [1, ...Array(15).fill(5)];
+  await act(() => {
+    reply(requests[0], [
+      { type: 'hold', value: 1 },
+      { type: 'gap', index: 1 },
+      { type: 'compare', indices: [0] },
+      { type: 'write', index: 1, value: 5 },
+      { type: 'gap', index: 0 },
+      { type: 'write', index: 0, value: 1 },
+      { type: 'ungap' },
+      { type: 'release' },
+    ], { sorted });
+    reply(requests[1], [], { sorted });
+  });
+
+  const insertion = card('Insertion Sort');
+  const chart = insertion.getByRole('img');
+  await tick(2);
+  expect(chart.children[0].querySelector('.held-key')?.textContent).toBe('1');
+  expect(chart.children[1].querySelector('.bar.change')).toBeTruthy();
+  expect(insertion.getByText('write 1')).toBeTruthy();
+  expect(insertion.getByText('Writes').parentElement.textContent).toBe('Writes1');
+
+  await tick();
+  expect(chart.getAttribute('aria-label')).toBe(`Current array: ${sorted.join(', ')}`);
+  expect(chart.children[0].querySelector('.bar.change')).toBeTruthy();
+  expect(insertion.getByText('Playing')).toBeTruthy();
+  await tick();
+  expect(insertion.getByText('Complete')).toBeTruthy();
+  expect(insertion.getByText('Writes').parentElement.textContent).toBe('Writes2');
+});
+
+test('reveals an Insertion Sort move into the gap before the next paced step', async () => {
+  vi.mocked(Math.random).mockReturnValueOnce(0.42).mockReturnValueOnce(0);
+  open();
+  fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'insertion' } });
+  click('Start');
+  const sorted = [1, ...Array(15).fill(5)];
+  await act(() => {
+    reply(requests[0], [
+      { type: 'hold', value: 1 },
+      { type: 'gap', index: 0 },
+      { type: 'move', from: 1, to: 0 },
+      { type: 'ungap' },
+      { type: 'release' },
+    ], { sorted });
+    reply(requests[1], [], { sorted });
+  });
+
+  const insertion = card('Insertion Sort');
+  await tick();
+  const chart = insertion.getByRole('img', { name: `Current array: ${sorted.join(', ')}` });
+  expect(chart.children[0].querySelector('.bar.change')).toBeTruthy();
+  expect(insertion.getByText('Playing')).toBeTruthy();
+  await tick();
+  expect(insertion.getByText('Complete')).toBeTruthy();
+  expect(insertion.getByText('Moves').parentElement.textContent).toBe('Moves1');
+});
+
 test.each(['retry', 'remove'])('a failed card can %s before playback', async (recovery) => {
   open();
   click('Start');
