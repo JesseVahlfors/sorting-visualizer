@@ -1,57 +1,104 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { emptyCounts, operationCounters } from '../sortingApi';
 
-const speedDelays = {
-  slow: 400,
-  normal: 150,
-  fast: 50,
-};
+const speedDelays = { slow: 400, normal: 150, fast: 50 };
 
-function usePlayback(applyOperation, isPlaying, speed, onComplete) {
-  const [steps, setSteps] = useState([]);
-  const [currentStep, setCurrentStep] = useState(0);
-
-  const advanceStep = useCallback(() => {
-    if (currentStep >= steps.length) {
-      return;
-    }
-
-    const step = steps[currentStep];
-
-    applyOperation(step);
-
-    setCurrentStep((prev) => prev + 1);
-    if (currentStep === steps.length - 1) {
-      onComplete();
-    }
-  }, [applyOperation, steps, currentStep, onComplete]);
-
-  function reset() {
-    setSteps([]);
-    setCurrentStep(0);
-  }
-
-  function loadSteps(newSteps) {
-    setSteps(newSteps);
-    setCurrentStep(0);
-  }
-
-  useEffect(() => {
-    if (!isPlaying) return;
-
-    const timer = setTimeout(() => {
-      advanceStep();
-    }, speedDelays[speed]);
-    return () => clearTimeout(timer);
-  }, [isPlaying, speed, advanceStep]);
-
+function initialFrame(array) {
   return {
-    steps,
-    currentStep,
-    isPlaying,
-    loadSteps,
-    advanceStep,
-    reset,
+    array: [...array],
+    currentStep: 0,
+    operation: null,
+    counts: { ...emptyCounts },
+    active: [],
+    sorted: new Set(),
+    depths: array.map(() => 0),
+    pivot: null,
+    held: null,
+    gap: null,
   };
 }
 
-export default usePlayback;
+function applyStep(frame, step) {
+  const counter = operationCounters[step.type];
+  if (counter) frame.counts[counter] += 1;
+  switch (step.type) {
+    case 'compare':
+      frame.active = step.indices;
+      break;
+    case 'swap': {
+      const [a, b] = step.indices;
+      [frame.array[a], frame.array[b]] = [frame.array[b], frame.array[a]];
+      frame.active = step.indices;
+      break;
+    }
+    case 'write':
+      frame.array[step.index] = step.value;
+      frame.active = [step.index];
+      break;
+    case 'move': {
+      const [value] = frame.array.splice(step.from, 1);
+      frame.array.splice(step.to, 0, value);
+      frame.active = [step.to];
+      break;
+    }
+    case 'sorted':
+      step.indices.forEach((index) => frame.sorted.add(index));
+      frame.active = [];
+      break;
+    case 'hold': frame.held = step.value; break;
+    case 'release': frame.held = null; break;
+    case 'gap': frame.gap = step.index; break;
+    case 'ungap': frame.gap = null; break;
+    case 'pivot': frame.pivot = step.index; break;
+    case 'unpivot': frame.pivot = null; break;
+    case 'group': frame.depths.fill(step.depth, step.start, step.start + step.length); break;
+  }
+}
+
+function isVisualStep(step) {
+  return Boolean(operationCounters[step.type]) || step.type === 'sorted';
+}
+
+function advance(frame, { steps, stats }, lastVisualStep) {
+  const next = {
+    ...frame,
+    array: [...frame.array],
+    counts: { ...frame.counts },
+    sorted: new Set(frame.sorted),
+    depths: [...frame.depths],
+  };
+
+  // Use one timed frame per visible operation. Bookkeeping before the next
+  // visual operation travels with it, including any cleanup at the end.
+  do {
+    const step = steps[next.currentStep++];
+    applyStep(next, step);
+    next.operation = step;
+    if (isVisualStep(step)) break;
+  } while (next.currentStep < steps.length);
+
+  if (next.currentStep > lastVisualStep) {
+    for (const step of steps.slice(next.currentStep)) applyStep(next, step);
+    next.currentStep = steps.length;
+    next.counts = stats;
+  }
+  return next;
+}
+
+export default function usePlayback(array, result, playing, speed, onComplete) {
+  const [frame, setFrame] = useState(() => initialFrame(array));
+  const lastVisualStep = useMemo(() => result?.steps.findLastIndex(isVisualStep), [result]);
+  const complete = useEffectEvent(onComplete);
+
+  useEffect(() => {
+    if (!playing || !result || frame.currentStep >= result.steps.length) return;
+    const timer = setTimeout(() => {
+      const next = advance(frame, result, lastVisualStep);
+      setFrame(next);
+      if (next.currentStep === result.steps.length) complete();
+    }, speedDelays[speed]);
+    return () => clearTimeout(timer);
+  }, [frame, lastVisualStep, playing, result, speed]);
+
+  return frame;
+}
