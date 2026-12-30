@@ -59,6 +59,24 @@ function isVisualStep(step) {
   return Boolean(operationCounters[step.type]) || step.type === 'sorted';
 }
 
+function updatesMutationCue(frame, step) {
+  switch (step.type) {
+    case 'gap':
+      return frame.held !== null && frame.gap !== null;
+    case 'pivot': {
+      if (frame.operation.type !== 'swap') return false;
+      const [a, b] = frame.operation.indices;
+      return (frame.pivot === a && step.index === b) || (frame.pivot === b && step.index === a);
+    }
+    case 'release':
+    case 'ungap':
+    case 'unpivot':
+      return true;
+    default:
+      return false;
+  }
+}
+
 function advance(frame, { steps, stats }, lastVisualStep) {
   const next = {
     ...frame,
@@ -68,8 +86,8 @@ function advance(frame, { steps, stats }, lastVisualStep) {
     depths: [...frame.depths],
   };
 
-  // Use one timed frame per visible operation. Bookkeeping before the next
-  // visual operation travels with it, including any cleanup at the end.
+  // Use one timed frame per visible operation. Leading bookkeeping sets up
+  // its cues, including the pivot and gap before a comparison.
   do {
     const step = steps[next.currentStep++];
     applyStep(next, step);
@@ -77,11 +95,15 @@ function advance(frame, { steps, stats }, lastVisualStep) {
     if (isVisualStep(step)) break;
   } while (next.currentStep < steps.length);
 
-  if (next.currentStep > lastVisualStep) {
-    for (const step of steps.slice(next.currentStep)) applyStep(next, step);
-    next.currentStep = steps.length;
-    next.counts = stats;
+  const isMutation = ['swap', 'write', 'move'].includes(next.operation.type);
+  const isFinalFrame = next.currentStep > lastVisualStep;
+  // Keep the current mutation's cues on screen and leave the next pass or
+  // partition's setup for its own frame. Drain the full suffix at completion.
+  while (next.currentStep < steps.length
+    && (isFinalFrame || (isMutation && updatesMutationCue(next, steps[next.currentStep])))) {
+    applyStep(next, steps[next.currentStep++]);
   }
+  if (next.currentStep === steps.length) next.counts = stats;
   return next;
 }
 
